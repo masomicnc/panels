@@ -24,6 +24,7 @@
     maxDepth: 150,
     waveY: 600,
     waveX: 900,
+    waveShift: 0,
   });
   let equal = $state(false); // ширина = высота: круг, квадрат
   function keepEqual(changed: string) {
@@ -85,8 +86,9 @@
     ['maxDepth', 'Макс. глубина', 40, 400],
     ['waveY', 'Длина волны / размер', 250, 2000],
     ['waveX', 'Наклон волн', 250, 3000],
-    ['centerX', 'Центр по ширине, %', 0, 100],
-    ['centerY', 'Центр по высоте, %', 0, 100],
+    ['waveShift', 'Сдвиг волны', -1000, 1000],
+    ['centerX', 'Центр по ширине, %', -100, 200],
+    ['centerY', 'Центр по высоте, %', -100, 200],
     ['smooth', 'Сглаживание', 15, 100],
   ];
 
@@ -118,7 +120,7 @@
   const visible = (key: string) => {
     if (key === 'smooth') return params.pattern === 'image';
     if (key === 'waveY') return params.pattern !== 'image';
-    if (key === 'waveX') return slanted;
+    if (key === 'waveX' || key === 'waveShift') return slanted;
     if (key.startsWith('center')) return !slanted && params.pattern !== 'image';
     return true;
   };
@@ -157,7 +159,7 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const defaults = { ...params, cutter, margin, clearance, equal };
+      const defaults = { ...params, waveShift: 0, cutter, margin, clearance, equal };
       const variant = openVariant(await file.text(), defaults);
       ({ cutter, margin, clearance, equal, ...params } = variant.settings);
       picture = variant.picture;

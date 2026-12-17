@@ -6,7 +6,7 @@ import { nest } from '../src/lib/nesting';
 const base: Params = {
   shape: 'rect', pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
-  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900,
+  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0,
 };
 const sheet = { length: 2800, width: 2100, margin: 10, spacing: 15 };
 
@@ -116,4 +116,11 @@ describe('нестинг', () => {
       });
     }
   });
+});
+
+it('сдвиг переносит волны по высоте', () => {
+  for (const pattern of ['waves', 'dunes'] as const) {
+    const p = { ...base, pattern };
+    expect(depthAt({ ...p, waveShift: 130 }, 200, 500).d).toBeCloseTo(depthAt(p, 200, 370).d, 6);
+  }
 });

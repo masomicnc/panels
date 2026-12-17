@@ -27,6 +27,7 @@ export interface Params {
   maxDepth: number;
   waveY: number; // длина волны (для холмов — их размер)
   waveX: number; // наклон волн и дюн
+  waveShift: number; // сдвиг волн и дюн по высоте
 }
 
 export interface Part {
@@ -69,12 +70,13 @@ function relief(p: Params, x: number, u: number): number {
       return 0.5 + (hill(cx, cy) - hill(p.width - cx, p.height - cy)) / 2;
     case 'dunes': {
       // несимметричная волна по диагонали: пологий подъём, крутой спуск
-      const a = k * u + (2 * Math.PI * x) / p.waveX;
+      const a = k * (u - p.waveShift) + (2 * Math.PI * x) / p.waveX;
       return (1 + Math.sin(a + 0.6 * Math.sin(a))) / 2;
     }
     default: {
-      const a = k * u + (2 * Math.PI * x) / p.waveX;
-      const b = (k / 1.7) * u - (2 * Math.PI * x) / (p.waveX * 0.6) + 1;
+      const v = u - p.waveShift;
+      const a = k * v + (2 * Math.PI * x) / p.waveX;
+      const b = (k / 1.7) * v - (2 * Math.PI * x) / (p.waveX * 0.6) + 1;
       return (2 + Math.sin(a) + Math.sin(b)) / 4;
     }
   }
