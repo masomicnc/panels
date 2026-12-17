@@ -5,10 +5,15 @@ export interface Vertex {
   bulge: number;
 }
 
-export type Pattern = 'waves' | 'ripples' | 'interference' | 'hills' | 'dunes';
+import { sample, type Gray } from './image';
+
+export type Pattern = 'waves' | 'ripples' | 'interference' | 'hills' | 'dunes' | 'image';
 
 export interface Params {
   pattern: Pattern;
+  smooth: number; // картинка: размер самой мелкой детали, мм
+  invert: boolean; // картинка: тёмное выступает
+  map?: Gray; // сетка высот из картинки
   centerX: number; // центр рисунка, % ширины
   centerY: number; // центр рисунка, % высоты
   width: number; // ширина панели
@@ -46,6 +51,11 @@ function relief(p: Params, x: number, u: number): number {
     Math.exp(-((x - px) ** 2 + (u - py) ** 2) / (p.waveY / 2) ** 2);
 
   switch (p.pattern) {
+    case 'image': {
+      if (!p.map) return 0;
+      const v = sample(p.map, (x / p.width) * (p.map.w - 1), (u / p.height) * (p.map.h - 1));
+      return p.invert ? 1 - v : v;
+    }
     case 'ripples':
       return (1 + ripple(cx, cy)) / 2;
     case 'interference':
@@ -103,7 +113,9 @@ export function biarc(p1: Vec, t1: Vec, p2: Vec, t2: Vec) {
   };
 }
 
-export function buildPart(p: Params, index: number, step = Math.min(40, p.waveY / 16)): Part {
+const stepFor = (p: Params) => (p.pattern === 'image' ? p.smooth : Math.min(40, p.waveY / 16));
+
+export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
   const x = index * (p.thickness + p.gap) + p.thickness / 2;
   const n = Math.max(1, Math.ceil(p.height / step));
   const nodes = Array.from({ length: n + 1 }, (_, i) => {

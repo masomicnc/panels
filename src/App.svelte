@@ -2,6 +2,7 @@
   import { buildParts, flatten, minConcaveRadius, type Params, type Pattern } from './lib/geometry';
   import { nest, type Sheet } from './lib/nesting';
   import { toDxf } from './lib/dxf';
+  import { heightMap, loadGray, type Gray } from './lib/image';
   import Preview3D from './lib/Preview3D.svelte';
 
   const cutters = [6, 8, 12];
@@ -9,6 +10,8 @@
 
   let params: Params = $state({
     pattern: 'waves',
+    smooth: 30,
+    invert: false,
     centerX: 35,
     centerY: 50,
     width: 1800,
@@ -31,6 +34,7 @@
     ['interference', 'Два источника'],
     ['hills', 'Холм и впадина'],
     ['dunes', 'Дюны'],
+    ['image', 'Картинка'],
   ];
   const slanted = $derived(params.pattern === 'waves' || params.pattern === 'dunes');
 
@@ -41,18 +45,19 @@
     interference: 380,
     hills: 700,
     dunes: 500,
+    image: 600,
   };
 
   function surprise() {
     const random = (min: number, max: number) => Math.round(min + Math.random() * (max - min));
-    params.pattern = patterns[random(0, patterns.length - 1)][0];
+    params.pattern = patterns[random(0, patterns.length - 2)][0] // без картинки;
     params.centerX = random(10, 90);
     params.centerY = random(10, 90);
     params.waveY = Math.round(wavelength[params.pattern] * (0.8 + Math.random() * 0.5));
     params.waveX = random(400, 2000);
   }
 
-  const sliders: [Exclude<keyof Params, 'pattern'>, string, number, number][] = [
+  const sliders: [Exclude<keyof Params, 'pattern' | 'invert' | 'map'>, string, number, number][] = [
     ['width', 'Ширина панели', 100, 2800],
     ['height', 'Высота панели', 200, 2750],
     ['gap', 'Промежуток', 5, 60],
@@ -62,6 +67,7 @@
     ['waveX', 'Наклон волн', 250, 3000],
     ['centerX', 'Центр по ширине, %', 0, 100],
     ['centerY', 'Центр по высоте, %', 0, 100],
+    ['smooth', 'Сглаживание', 15, 100],
   ];
 
   const sheet: Sheet = $derived({
@@ -70,7 +76,34 @@
     margin,
     spacing: cutter + clearance,
   });
-  const parts = $derived(buildParts(params));
+  let picture: Gray | undefined = $state.raw();
+  let pictureError = $state('');
+  const panel: Params = $derived({
+    ...params,
+    map: picture && heightMap(picture, params.width, params.height, params.smooth),
+  });
+
+  async function openPicture(event: Event) {
+    const file = (event.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      picture = await loadGray(file);
+      pictureError = '';
+    } catch {
+      pictureError = 'Не удалось прочитать картинку';
+    }
+  }
+
+  // какие ползунки нужны выбранному рисунку
+  const visible = (key: string) => {
+    if (key === 'smooth') return params.pattern === 'image';
+    if (key === 'waveY') return params.pattern !== 'image';
+    if (key === 'waveX') return slanted;
+    if (key.startsWith('center')) return !slanted && params.pattern !== 'image';
+    return true;
+  };
+
+  const parts = $derived(buildParts(panel));
   const layout = $derived(nest(parts, sheet));
   const radius = $derived(minConcaveRadius(parts));
 
@@ -98,7 +131,12 @@
       </select>
     </label>
     <button onclick={surprise}>Удиви меня</button>
-    {#each sliders.filter(([key]) => (key === 'waveX' ? slanted : key.startsWith('center') ? !slanted : true)) as [key, label, min, max] (key)}
+    {#if params.pattern === 'image'}
+      <input type="file" accept="image/*" onchange={openPicture} />
+      <label class="check"><input type="checkbox" bind:checked={params.invert} /> Тёмное выступает</label>
+      {#if pictureError}<p class="warn">{pictureError}</p>{/if}
+    {/if}
+    {#each sliders.filter(([key]) => visible(key)) as [key, label, min, max] (key)}
       <label>
         {label}{key.startsWith('center') ? '' : ', мм'}
         <input type="number" bind:value={params[key]} {min} {max} />
@@ -137,7 +175,7 @@
       <p class="warn">Не помещаются на лист: {layout.skipped.length} шт.</p>
     {/if}
     {#if tab === '3d'}
-      <Preview3D {parts} {params} />
+      <Preview3D {parts} params={panel} />
     {:else}
     {#each layout.sheets as placed}
       <svg viewBox="0 0 {sheet.length} {sheet.width}">
@@ -164,5 +202,6 @@
   rect { fill: #f4efe6; stroke: #555; stroke-width: 4; }
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
+  .check { flex-direction: row; gap: 6px; }
   .warn { color: #b00020; }
 </style>

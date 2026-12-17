@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildParts, depthAt, flatten, type Params } from '../src/lib/geometry';
+import { heightMap } from '../src/lib/image';
 import { nest } from '../src/lib/nesting';
 
 const base: Params = {
-  pattern: 'waves', centerX: 35, centerY: 50,
+  pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
   minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900,
 };
@@ -43,6 +44,32 @@ describe('все рисунки', () => {
       expect(worst).toBeLessThan(0.5);
     });
   }
+});
+
+describe('картинка', () => {
+  // белый квадрат в левом верхнем углу на чёрном
+  const data = new Float32Array(100 * 100);
+  for (let y = 0; y < 50; y++) for (let x = 0; x < 50; x++) data[y * 100 + x] = 1;
+  const p: Params = { ...base, pattern: 'image', width: 800, height: 800 };
+  p.map = heightMap({ w: 100, h: 100, data }, p.width, p.height, p.smooth);
+
+  it('светлое выступает там же, где на картинке', () => {
+    expect(depthAt(p, 200, 600).d).toBeCloseTo(p.maxDepth);
+    expect(depthAt(p, 600, 600).d).toBeCloseTo(p.minDepth);
+    expect(depthAt(p, 200, 200).d).toBeCloseTo(p.minDepth);
+  });
+
+  it('дуги повторяют рельеф', () => {
+    let worst = 0;
+    buildParts(p).forEach((part, i) => {
+      const x = i * (p.thickness + p.gap) + p.thickness / 2;
+      for (const [u, y] of flatten(part.outline, 32)) {
+        if (y < 1 || u < 0.01 || u > p.height - 0.01) continue;
+        worst = Math.max(worst, Math.abs(y - depthAt(p, x, u).d));
+      }
+    });
+    expect(worst).toBeLessThan(0.5);
+  });
 });
 
 describe('нестинг', () => {
