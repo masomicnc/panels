@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildParts, depthAt, flatten, type Params } from '../src/lib/geometry';
+import { buildParts, depthAt, flatten, slatX, span, type Params } from '../src/lib/geometry';
 import { heightMap } from '../src/lib/image';
 import { nest } from '../src/lib/nesting';
 
 const base: Params = {
-  pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
+  shape: 'rect', pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
   minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900,
 };
@@ -18,7 +18,7 @@ describe('геометрия', () => {
   it('дуги отклоняются от волны меньше чем на 0.1 мм', () => {
     let worst = 0;
     parts.forEach((part, i) => {
-      const x = i * (base.thickness + base.gap) + base.thickness / 2;
+      const x = slatX(base, i);
       for (const [u, y] of flatten(part.outline, 32)) {
         if (y < 1 || u < 0.01 || u > base.height - 0.01) continue;
         worst = Math.max(worst, Math.abs(y - depthAt(base, x, u).d));
@@ -34,7 +34,7 @@ describe('все рисунки', () => {
       const p = { ...base, pattern, waveY: 350 };
       let worst = 0;
       buildParts(p).forEach((part, i) => {
-        const x = i * (p.thickness + p.gap) + p.thickness / 2;
+        const x = slatX(p, i);
         for (const [u, y] of flatten(part.outline, 32)) {
           if (y < 1 || u < 0.01 || u > p.height - 0.01) continue;
           worst = Math.max(worst, Math.abs(y - depthAt(p, x, u).d));
@@ -62,7 +62,7 @@ describe('картинка', () => {
   it('дуги повторяют рельеф', () => {
     let worst = 0;
     buildParts(p).forEach((part, i) => {
-      const x = i * (p.thickness + p.gap) + p.thickness / 2;
+      const x = slatX(p, i);
       for (const [u, y] of flatten(part.outline, 32)) {
         if (y < 1 || u < 0.01 || u > p.height - 0.01) continue;
         worst = Math.max(worst, Math.abs(y - depthAt(p, x, u).d));
@@ -70,6 +70,29 @@ describe('картинка', () => {
     });
     expect(worst).toBeLessThan(0.5);
   });
+});
+
+describe('формы панно', () => {
+  for (const shape of ['ellipse', 'arch', 'diamond', 'hexagon', 'wavy'] as const) {
+    it(`${shape}: ламели внутри формы, край повторяет рельеф`, () => {
+      const p: Params = { ...base, shape };
+      const parts = buildParts(p);
+      expect(parts.length).toBeGreaterThan(30);
+      let worst = 0;
+      for (const part of parts) {
+        const [bottom, top] = span(p, part.x);
+        expect(part.start).toBeCloseTo(bottom);
+        expect(part.start + part.length).toBeCloseTo(top);
+        expect(part.start).toBeGreaterThanOrEqual(0);
+        expect(top).toBeLessThanOrEqual(p.height + 1e-6);
+        for (const [u, y] of flatten(part.outline, 32)) {
+          if (y < 1 || u < 0.01 || u > part.length - 0.01) continue;
+          worst = Math.max(worst, Math.abs(y - depthAt(p, part.x, part.start + u).d));
+        }
+      }
+      expect(worst).toBeLessThan(0.5);
+    });
+  }
 });
 
 describe('нестинг', () => {

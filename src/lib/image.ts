@@ -75,7 +75,7 @@ export async function loadGray(file: File, maxSide = 600): Promise<Gray> {
   const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   const data = new Float32Array(canvas.width * canvas.height);
   for (let i = 0; i < data.length; i++) {
-    data[i] = (0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2]) / 255;
+    data[i] = Math.round(0.299 * rgba[4 * i] + 0.587 * rgba[4 * i + 1] + 0.114 * rgba[4 * i + 2]) / 255;
   }
   return { w: canvas.width, h: canvas.height, data };
 }

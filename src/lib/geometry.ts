@@ -9,7 +9,10 @@ import { sample, type Gray } from './image';
 
 export type Pattern = 'waves' | 'ripples' | 'interference' | 'hills' | 'dunes' | 'image';
 
+export type Shape = 'rect' | 'ellipse' | 'arch' | 'diamond' | 'hexagon' | 'wavy';
+
 export interface Params {
+  shape: Shape; // форма панно
   pattern: Pattern;
   smooth: number; // картинка: размер самой мелкой детали, мм
   invert: boolean; // картинка: тёмное выступает
@@ -28,6 +31,8 @@ export interface Params {
 
 export interface Part {
   id: number;
+  x: number; // середина ламели по ширине панно
+  start: number; // низ ламели над низом панно
   length: number; // по X
   depth: number; // габарит по Y
   outline: Vertex[]; // замкнутый контур, против часовой
@@ -115,12 +120,51 @@ export function biarc(p1: Vec, t1: Vec, p2: Vec, t2: Vec) {
 
 const stepFor = (p: Params) => (p.pattern === 'image' ? p.smooth : Math.min(40, p.waveY / 16));
 
+/** Короче этого ламели по краям формы не делаем. */
+const MIN_LENGTH = 60;
+
+/** Середина ламели по ширине; набор ламелей стоит по центру панно. */
+export function slatX(p: Params, index: number): number {
+  const step = p.thickness + p.gap;
+  const offset = (p.width - (slatCount(p) * step - p.gap)) / 2;
+  return offset + index * step + p.thickness / 2;
+}
+
+/** Низ и верх панно на расстоянии x от левого края. */
+export function span(p: Params, x: number): [number, number] {
+  const c = Math.abs((2 * x) / p.width - 1); // 0 в середине, 1 на краю
+  const H = p.height;
+  const round = Math.sqrt(Math.max(0, 1 - c * c));
+  const centred = (share: number): [number, number] => [(H * (1 - share)) / 2, (H * (1 + share)) / 2];
+
+  switch (p.shape) {
+    case 'ellipse':
+      return centred(round);
+    case 'arch': {
+      const rise = Math.min(p.width / 2, H);
+      return [0, H - rise * (1 - round)];
+    }
+    case 'diamond':
+      return centred(1 - c);
+    case 'hexagon':
+      return centred(Math.min(1, 2 * (1 - c)));
+    case 'wavy': {
+      const edge = 0.08 * H * (1 + Math.sin((4 * Math.PI * x) / p.width));
+      return [edge, H - 0.16 * H + edge];
+    }
+    default:
+      return [0, H];
+  }
+}
+
 export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
-  const x = index * (p.thickness + p.gap) + p.thickness / 2;
-  const n = Math.max(1, Math.ceil(p.height / step));
+  const x = slatX(p, index);
+  const [start, end] = span(p, x);
+  const length = end - start;
+  const n = Math.max(1, Math.ceil(length / step));
   const nodes = Array.from({ length: n + 1 }, (_, i) => {
-    const u = (p.height * i) / n;
-    const { d, slope } = depthAt(p, x, u);
+    const u = (length * i) / n;
+    const { d, slope } = depthAt(p, x, start + u);
     return { point: [u, d] as Vec, tangent: unit(1, slope) };
   });
 
@@ -145,15 +189,17 @@ export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
 
   const outline: Vertex[] = [
     { x: 0, y: 0, bulge: 0 },
-    { x: p.height, y: 0, bulge: 0 },
+    { x: length, y: 0, bulge: 0 },
     ...back,
   ];
 
-  return { id: index + 1, length: p.height, depth: maxY(outline), outline };
+  return { id: index + 1, x, start, length, depth: maxY(outline), outline };
 }
 
 export function buildParts(p: Params): Part[] {
-  return Array.from({ length: slatCount(p) }, (_, i) => buildPart(p, i));
+  return Array.from({ length: slatCount(p) }, (_, i) => buildPart(p, i))
+    .filter((part) => part.length >= MIN_LENGTH)
+    .map((part, i) => ({ ...part, id: i + 1 }));
 }
 
 /** Точки вдоль контура, дуги разбиты на отрезки. */

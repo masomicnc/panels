@@ -27,19 +27,18 @@
   );
 
   $effect(() => {
-    const step = params.thickness + params.gap;
-    const total = parts.length * step - params.gap;
-    parts.forEach((part, i) => {
+    parts.forEach((part) => {
       const shape = new THREE.Shape(flatten(part.outline).map(([x, y]) => new THREE.Vector2(x, y)));
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: params.thickness,
         bevelEnabled: false,
       });
       geometry.applyMatrix4(upright);
-      geometry.translate(i * step - total / 2, -params.height / 2, 0);
+      const left = part.x - params.thickness / 2 - params.width / 2;
+      geometry.translate(left, part.start - params.height / 2, 0);
       panel.add(new THREE.Mesh(geometry, wood));
     });
-    wall.scale.set(total * 1.6, params.height * 1.8, 1);
+    wall.scale.set(params.width * 1.6, params.height * 1.8, 1);
     return () => {
       panel.children.forEach((mesh) => (mesh as THREE.Mesh).geometry.dispose());
       panel.clear();

@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { buildParts, flatten, minConcaveRadius, type Params, type Pattern } from './lib/geometry';
+  import { buildParts, flatten, minConcaveRadius, type Params, type Pattern, type Shape } from './lib/geometry';
   import { nest, type Sheet } from './lib/nesting';
   import { toDxf } from './lib/dxf';
+  import { openVariant, saveVariant } from './lib/variant';
   import { heightMap, loadGray, type Gray } from './lib/image';
   import Preview3D from './lib/Preview3D.svelte';
 
@@ -9,6 +10,7 @@
   const thicknesses = [10, 12, 16, 18, 22];
 
   let params: Params = $state({
+    shape: 'rect',
     pattern: 'waves',
     smooth: 30,
     invert: false,
@@ -23,11 +25,29 @@
     waveY: 600,
     waveX: 900,
   });
+  let equal = $state(false); // ширина = высота: круг, квадрат
+  function keepEqual(changed: string) {
+    if (!equal) return;
+    if (changed === 'width') params.height = params.width = Math.min(params.width, 2750);
+    if (changed === 'height') params.width = params.height;
+  }
+  function toggleEqual() {
+    if (equal) params.width = params.height = Math.min(params.width, params.height);
+  }
+
   let cutter = $state(12);
   let margin = $state(10);
   let clearance = $state(3);
   let tab: '3d' | 'sheets' = $state('3d');
 
+  const shapes: [Shape, string][] = [
+    ['rect', 'Прямоугольник'],
+    ['ellipse', 'Овал / круг'],
+    ['arch', 'Арка'],
+    ['diamond', 'Ромб'],
+    ['hexagon', 'Шестиугольник'],
+    ['wavy', 'Волнистые края'],
+  ];
   const patterns: [Pattern, string][] = [
     ['waves', 'Волны'],
     ['ripples', 'Круги'],
@@ -57,7 +77,7 @@
     params.waveX = random(400, 2000);
   }
 
-  const sliders: [Exclude<keyof Params, 'pattern' | 'invert' | 'map'>, string, number, number][] = [
+  const sliders: [Exclude<keyof Params, 'shape' | 'pattern' | 'invert' | 'map'>, string, number, number][] = [
     ['width', 'Ширина панели', 100, 2800],
     ['height', 'Высота панели', 200, 2750],
     ['gap', 'Промежуток', 5, 60],
@@ -112,18 +132,59 @@
       .map(([px, py]) => `${(px + x).toFixed(1)},${(sheet.width - py - y).toFixed(1)}`)
       .join(' ');
 
-  function download() {
-    const url = URL.createObjectURL(new Blob([toDxf(layout.sheets, sheet)]));
+  const fileName = () => `panel_${params.shape}_${params.width}x${params.height}_${params.thickness}mm`;
+
+  function saveFile(text: string, name: string) {
+    const url = URL.createObjectURL(new Blob([text]));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `panel_${params.width}x${params.height}_${params.thickness}mm.dxf`;
+    link.download = name;
     link.click();
     URL.revokeObjectURL(url);
+  }
+
+  const download = () => saveFile(toDxf(layout.sheets, sheet), `${fileName()}.dxf`);
+
+  let variantError = $state('');
+
+  function save() {
+    const settings = { ...params, cutter, margin, clearance, equal };
+    saveFile(saveVariant({ settings, picture }), `${fileName()}.json`);
+  }
+
+  async function open(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const defaults = { ...params, cutter, margin, clearance, equal };
+      const variant = openVariant(await file.text(), defaults);
+      ({ cutter, margin, clearance, equal, ...params } = variant.settings);
+      picture = variant.picture;
+      variantError = '';
+    } catch {
+      variantError = 'Не удалось открыть вариант';
+    }
+    input.value = ''; // чтобы тот же файл можно было открыть ещё раз
   }
 </script>
 
 <main>
   <aside>
+    <div class="files">
+      <button onclick={save}>Сохранить вариант</button>
+      <label class="open">Открыть вариант<input type="file" accept=".json" onchange={open} hidden /></label>
+    </div>
+    {#if variantError}<p class="warn">{variantError}</p>{/if}
+    <label>
+      Форма
+      <select bind:value={params.shape}>
+        {#each shapes as [value, name]}<option {value}>{name}</option>{/each}
+      </select>
+    </label>
+    <label class="check">
+      <input type="checkbox" bind:checked={equal} onchange={toggleEqual} /> Ширина = высота (круг, квадрат)
+    </label>
     <label>
       Рисунок
       <select bind:value={params.pattern} onchange={() => (params.waveY = wavelength[params.pattern])}>
@@ -139,8 +200,8 @@
     {#each sliders.filter(([key]) => visible(key)) as [key, label, min, max] (key)}
       <label>
         {label}{key.startsWith('center') ? '' : ', мм'}
-        <input type="number" bind:value={params[key]} {min} {max} />
-        <input type="range" bind:value={params[key]} {min} {max} />
+        <input type="number" bind:value={params[key]} onchange={() => keepEqual(key)} {min} {max} />
+        <input type="range" bind:value={params[key]} oninput={() => keepEqual(key)} {min} {max} />
       </label>
     {/each}
     <label>
@@ -203,5 +264,9 @@
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
   .check { flex-direction: row; gap: 6px; }
+  aside > button:last-child { position: sticky; bottom: 0; flex-shrink: 0; padding: 6px; }
+  .files { display: flex; gap: 6px; }
+  .files > * { flex: 1; }
+  .open { border: 1px solid #888; border-radius: 3px; align-items: center; justify-content: center; cursor: pointer; }
   .warn { color: #b00020; }
 </style>
