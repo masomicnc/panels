@@ -59,6 +59,7 @@
     const resize = new ResizeObserver(() => {
       renderer.setSize(node.clientWidth, node.clientHeight);
       camera.aspect = node.clientWidth / node.clientHeight;
+      camera.zoom = Math.min(1, camera.aspect / 1.6); // на узком экране отъезжаем
       camera.updateProjectionMatrix();
     });
     resize.observe(node);
@@ -78,5 +79,5 @@
 <div use:view></div>
 
 <style>
-  div { height: calc(100vh - 90px); overflow: hidden; }
+  div { flex: 1; min-height: 0; overflow: hidden; }
 </style>

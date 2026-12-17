@@ -253,13 +253,13 @@
 
 <style>
   :global(body) { margin: 0; }
-  main { display: flex; gap: 24px; height: 100vh; padding: 8px; box-sizing: border-box; font-family: system-ui, sans-serif; }
+  main { display: flex; gap: 24px; height: 100dvh; padding: 8px; box-sizing: border-box; font-family: system-ui, sans-serif; }
   aside { width: 260px; flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
   label { display: flex; flex-direction: column; font-size: 14px; }
-  section { flex: 1; overflow-y: auto; }
+  section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; }
   p { margin: 0 0 8px; }
   nav { display: flex; gap: 6px; margin-bottom: 8px; }
-  svg { display: block; width: 100%; max-height: calc(100vh - 90px); margin-bottom: 16px; }
+  svg { display: block; width: 100%; max-height: calc(100dvh - 90px); margin-bottom: 16px; }
   rect { fill: #f4efe6; stroke: #555; stroke-width: 4; }
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
@@ -269,4 +269,16 @@
   .files > * { flex: 1; }
   .open { border: 1px solid #888; border-radius: 3px; align-items: center; justify-content: center; cursor: pointer; }
   .warn { color: #b00020; }
+
+  /* телефон: вид сверху всегда на экране, настройки прокручиваются под ним */
+  @media (max-width: 800px) {
+    main { flex-direction: column; gap: 8px; }
+    section { order: -1; flex: none; height: 45dvh; }
+    aside { width: auto; flex: 1; min-height: 0; gap: 10px; }
+    aside > * { flex-shrink: 0; }
+    svg { flex-shrink: 0; }
+    button, select, input[type='number'] { font-size: 16px; min-height: 40px; }
+    input[type='range'] { height: 32px; }
+    .open { display: flex; }
+  }
 </style>
