@@ -6,7 +6,7 @@ import { nest } from '../src/lib/nesting';
 const base: Params = {
   shape: 'rect', pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
-  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0,
+  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0, endRadius: 0,
 };
 const sheet = { length: 2800, width: 2100, margin: 10, spacing: 15 };
 
@@ -122,5 +122,30 @@ it('сдвиг переносит волны по высоте', () => {
   for (const pattern of ['waves', 'dunes'] as const) {
     const p = { ...base, pattern };
     expect(depthAt({ ...p, waveShift: 130 }, 200, 500).d).toBeCloseTo(depthAt(p, 200, 370).d, 6);
+  }
+});
+
+it('скругление концов: дуги касаются торца и волны', () => {
+  const r = 30;
+  for (const pattern of ['waves', 'dunes', 'ripples'] as const) {
+    const p = { ...base, pattern, endRadius: r };
+    for (const part of buildParts(p)) {
+      const pts = flatten(part.outline, 64);
+      for (const [u, y] of pts) {
+        expect(u).toBeGreaterThan(-1e-6);
+        expect(u).toBeLessThan(part.length + 1e-6);
+        expect(y).toBeGreaterThan(-1e-6);
+      }
+      // радиус дуги на верхнем торце
+      const a = part.outline[2];
+      const b = part.outline[3];
+      const chord = Math.hypot(b.x - a.x, b.y - a.y);
+      expect((chord * (1 + a.bulge ** 2)) / (4 * a.bulge)).toBeCloseTo(r, 3);
+      // без излома: касательная в конце дуги продолжается следующим участком
+      const heading = (v: typeof a, w: typeof a) => Math.atan2(w.y - v.y, w.x - v.x);
+      const out = heading(a, b) + 2 * Math.atan(a.bulge);
+      const next = heading(b, part.outline[4]) - 2 * Math.atan(b.bulge);
+      expect(Math.cos(out - next)).toBeCloseTo(1, 5);
+    }
   }
 });

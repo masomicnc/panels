@@ -25,6 +25,7 @@
     waveY: 600,
     waveX: 900,
     waveShift: 0,
+    endRadius: 0,
   });
   let equal = $state(false); // ширина = высота: круг, квадрат
   function keepEqual(changed: string) {
@@ -90,6 +91,7 @@
     ['centerX', 'Центр по ширине, %', -100, 200],
     ['centerY', 'Центр по высоте, %', -100, 200],
     ['smooth', 'Сглаживание', 15, 100],
+    ['endRadius', 'Скругление концов', 0, 60],
   ];
 
   const sheet: Sheet = $derived({
@@ -159,7 +161,7 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const defaults = { ...params, waveShift: 0, cutter, margin, clearance, equal };
+      const defaults = { ...params, waveShift: 0, endRadius: 0, cutter, margin, clearance, equal };
       const variant = openVariant(await file.text(), defaults);
       ({ cutter, margin, clearance, equal, ...params } = variant.settings);
       picture = variant.picture;

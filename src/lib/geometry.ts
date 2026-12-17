@@ -28,6 +28,7 @@ export interface Params {
   waveY: number; // длина волны (для холмов — их размер)
   waveX: number; // наклон волн и дюн
   waveShift: number; // сдвиг волн и дюн по высоте
+  endRadius: number; // скругление передних углов на концах ламелей
 }
 
 export interface Part {
@@ -159,13 +160,42 @@ export function span(p: Params, x: number): [number, number] {
   }
 }
 
+/**
+ * Дуга радиуса r, касательная к торцу ламели и к волне. side: -1 низ, 1 верх.
+ * Возвращает точку касания с волной, высоту касания с торцом и bulge.
+ */
+function fillet(p: Params, x: number, start: number, length: number, r: number, side: -1 | 1) {
+  const end = side < 0 ? 0 : length;
+  const angle = (u: number) => Math.atan(depthAt(p, x, start + u).slope);
+  let lo = side < 0 ? 0 : length - 2 * r;
+  let hi = lo + 2 * r;
+  // ищем точку волны, от которой центр дуги стоит ровно в r от торца
+  for (let i = 0; i < 40; i++) {
+    const u = (lo + hi) / 2;
+    if (u + r * Math.sin(angle(u)) < end - side * r) lo = u;
+    else hi = u;
+  }
+  const u = (lo + hi) / 2;
+  const a = angle(u);
+  return {
+    u,
+    y: depthAt(p, x, start + u).d - r * Math.cos(a),
+    bulge: Math.tan((Math.PI / 2 + side * a) / 4),
+  };
+}
+
 export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
   const x = slatX(p, index);
   const [start, end] = span(p, x);
   const length = end - start;
-  const n = Math.max(1, Math.ceil(length / step));
+  const r = Math.min(p.endRadius, 0.9 * p.minDepth, length / 4);
+  const low = r > 0 ? fillet(p, x, start, length, r, -1) : undefined;
+  const high = r > 0 ? fillet(p, x, start, length, r, 1) : undefined;
+  const from = low?.u ?? 0;
+  const to = high?.u ?? length; // между скруглениями идёт волна
+  const n = Math.max(1, Math.ceil((to - from) / step));
   const nodes = Array.from({ length: n + 1 }, (_, i) => {
-    const u = (length * i) / n;
+    const u = from + ((to - from) * i) / n;
     const { d, slope } = depthAt(p, x, start + u);
     return { point: [u, d] as Vec, tangent: unit(1, slope) };
   });
@@ -194,6 +224,11 @@ export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
     { x: length, y: 0, bulge: 0 },
     ...back,
   ];
+  if (low && high) {
+    outline[outline.length - 1].bulge = low.bulge;
+    outline.splice(2, 0, { x: length, y: high.y, bulge: high.bulge });
+    outline.push({ x: 0, y: low.y, bulge: 0 });
+  }
 
   return { id: index + 1, x, start, length, depth: maxY(outline), outline };
 }
