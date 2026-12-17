@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { buildParts, depthAt, flatten, type Params } from '../src/lib/geometry';
+import { nest } from '../src/lib/nesting';
+
+const base: Params = {
+  pattern: 'waves', centerX: 35, centerY: 50,
+  width: 1800, height: 770, thickness: 18, gap: 18,
+  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900,
+};
+const sheet = { length: 2800, width: 2100, margin: 10, spacing: 15 };
+
+describe('геометрия', () => {
+  const parts = buildParts(base);
+
+  it('считает ламели', () => expect(parts).toHaveLength(50));
+
+  it('дуги отклоняются от волны меньше чем на 0.1 мм', () => {
+    let worst = 0;
+    parts.forEach((part, i) => {
+      const x = i * (base.thickness + base.gap) + base.thickness / 2;
+      for (const [u, y] of flatten(part.outline, 32)) {
+        if (y < 1 || u < 0.01 || u > base.height - 0.01) continue;
+        worst = Math.max(worst, Math.abs(y - depthAt(base, x, u).d));
+      }
+    });
+    expect(worst).toBeLessThan(0.1);
+  });
+});
+
+describe('все рисунки', () => {
+  for (const pattern of ['ripples', 'interference', 'hills', 'dunes'] as const) {
+    it(`${pattern}: дуги повторяют рельеф, глубина в пределах`, () => {
+      const p = { ...base, pattern, waveY: 350 };
+      let worst = 0;
+      buildParts(p).forEach((part, i) => {
+        const x = i * (p.thickness + p.gap) + p.thickness / 2;
+        for (const [u, y] of flatten(part.outline, 32)) {
+          if (y < 1 || u < 0.01 || u > p.height - 0.01) continue;
+          worst = Math.max(worst, Math.abs(y - depthAt(p, x, u).d));
+        }
+        expect(part.depth).toBeLessThanOrEqual(p.maxDepth + 0.5);
+      });
+      expect(worst).toBeLessThan(0.5);
+    });
+  }
+});
+
+describe('нестинг', () => {
+  const { sheets, skipped } = nest(buildParts(base), sheet);
+
+  it('размещает все детали в пределах листа и без наложений', () => {
+    expect(skipped).toHaveLength(0);
+    expect(sheets.flat()).toHaveLength(50);
+    for (const placed of sheets) {
+      placed.forEach((a, i) => {
+        expect(a.x + a.part.length).toBeLessThanOrEqual(sheet.length - sheet.margin);
+        expect(a.y + a.part.depth).toBeLessThanOrEqual(sheet.width - sheet.margin);
+        for (const b of placed.slice(i + 1)) {
+          const apart =
+            a.x + a.part.length + sheet.spacing <= b.x + 1e-6 ||
+            b.x + b.part.length + sheet.spacing <= a.x + 1e-6 ||
+            a.y + a.part.depth + sheet.spacing <= b.y + 1e-6 ||
+            b.y + b.part.depth + sheet.spacing <= a.y + 1e-6;
+          expect(apart).toBe(true);
+        }
+      });
+    }
+  });
+});

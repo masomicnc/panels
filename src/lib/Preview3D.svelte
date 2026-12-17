@@ -1,0 +1,83 @@
+<script lang="ts">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { flatten, type Params, type Part } from './geometry';
+
+  let { parts, params }: { parts: Part[]; params: Params } = $props();
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x3a3a3a);
+  const panel = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xb8874f, roughness: 0.7 });
+  const wall = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: 0xbdbab4, roughness: 1 }),
+  );
+  wall.position.z = -1;
+  // боковой свет, чтобы читался рельеф
+  const sun = new THREE.DirectionalLight(0xffffff, 3.2);
+  sun.position.set(-3, 1.5, 0.8);
+  scene.add(panel, wall, sun, new THREE.AmbientLight(0xffffff, 0.5));
+
+  // ламель: X контура — вверх, Y контура — от стены, толщина — вдоль ширины панели
+  const upright = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(1, 0, 0),
+  );
+
+  $effect(() => {
+    const step = params.thickness + params.gap;
+    const total = parts.length * step - params.gap;
+    parts.forEach((part, i) => {
+      const shape = new THREE.Shape(flatten(part.outline).map(([x, y]) => new THREE.Vector2(x, y)));
+      const geometry = new THREE.ExtrudeGeometry(shape, {
+        depth: params.thickness,
+        bevelEnabled: false,
+      });
+      geometry.applyMatrix4(upright);
+      geometry.translate(i * step - total / 2, -params.height / 2, 0);
+      panel.add(new THREE.Mesh(geometry, wood));
+    });
+    wall.scale.set(total * 1.6, params.height * 1.8, 1);
+    return () => {
+      panel.children.forEach((mesh) => (mesh as THREE.Mesh).geometry.dispose());
+      panel.clear();
+    };
+  });
+
+  function view(node: HTMLDivElement) {
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(window.devicePixelRatio);
+    node.appendChild(renderer.domElement);
+    const camera = new THREE.PerspectiveCamera(35, 1, 10, 50000);
+    const controls = new OrbitControls(camera, renderer.domElement);
+
+    const size = Math.max(params.width / 1.6, params.height);
+    camera.position.set(size * 1.5, size * 0.45, size * 1.65);
+    controls.update();
+
+    const resize = new ResizeObserver(() => {
+      renderer.setSize(node.clientWidth, node.clientHeight);
+      camera.aspect = node.clientWidth / node.clientHeight;
+      camera.updateProjectionMatrix();
+    });
+    resize.observe(node);
+    renderer.setAnimationLoop(() => renderer.render(scene, camera));
+
+    return {
+      destroy() {
+        resize.disconnect();
+        controls.dispose();
+        renderer.dispose();
+        renderer.domElement.remove();
+      },
+    };
+  }
+</script>
+
+<div use:view></div>
+
+<style>
+  div { height: calc(100vh - 90px); overflow: hidden; }
+</style>

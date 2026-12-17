@@ -1,0 +1,168 @@
+<script lang="ts">
+  import { buildParts, flatten, minConcaveRadius, type Params, type Pattern } from './lib/geometry';
+  import { nest, type Sheet } from './lib/nesting';
+  import { toDxf } from './lib/dxf';
+  import Preview3D from './lib/Preview3D.svelte';
+
+  const cutters = [6, 8, 12];
+  const thicknesses = [10, 12, 16, 18, 22];
+
+  let params: Params = $state({
+    pattern: 'waves',
+    centerX: 35,
+    centerY: 50,
+    width: 1800,
+    height: 770,
+    thickness: 18,
+    gap: 18,
+    minDepth: 50,
+    maxDepth: 150,
+    waveY: 600,
+    waveX: 900,
+  });
+  let cutter = $state(12);
+  let margin = $state(10);
+  let clearance = $state(3);
+  let tab: '3d' | 'sheets' = $state('3d');
+
+  const patterns: [Pattern, string][] = [
+    ['waves', 'Волны'],
+    ['ripples', 'Круги'],
+    ['interference', 'Два источника'],
+    ['hills', 'Холм и впадина'],
+    ['dunes', 'Дюны'],
+  ];
+  const slanted = $derived(params.pattern === 'waves' || params.pattern === 'dunes');
+
+  // подходящая длина волны для каждого рисунка
+  const wavelength: Record<Pattern, number> = {
+    waves: 600,
+    ripples: 320,
+    interference: 380,
+    hills: 700,
+    dunes: 500,
+  };
+
+  function surprise() {
+    const random = (min: number, max: number) => Math.round(min + Math.random() * (max - min));
+    params.pattern = patterns[random(0, patterns.length - 1)][0];
+    params.centerX = random(10, 90);
+    params.centerY = random(10, 90);
+    params.waveY = Math.round(wavelength[params.pattern] * (0.8 + Math.random() * 0.5));
+    params.waveX = random(400, 2000);
+  }
+
+  const sliders: [Exclude<keyof Params, 'pattern'>, string, number, number][] = [
+    ['width', 'Ширина панели', 100, 2800],
+    ['height', 'Высота панели', 200, 2750],
+    ['gap', 'Промежуток', 5, 60],
+    ['minDepth', 'Мин. глубина', 20, 200],
+    ['maxDepth', 'Макс. глубина', 40, 400],
+    ['waveY', 'Длина волны / размер', 250, 2000],
+    ['waveX', 'Наклон волн', 250, 3000],
+    ['centerX', 'Центр по ширине, %', 0, 100],
+    ['centerY', 'Центр по высоте, %', 0, 100],
+  ];
+
+  const sheet: Sheet = $derived({
+    length: 2800,
+    width: 2100,
+    margin,
+    spacing: cutter + clearance,
+  });
+  const parts = $derived(buildParts(params));
+  const layout = $derived(nest(parts, sheet));
+  const radius = $derived(minConcaveRadius(parts));
+
+  const points = (part: (typeof parts)[number], x: number, y: number) =>
+    flatten(part.outline)
+      .map(([px, py]) => `${(px + x).toFixed(1)},${(sheet.width - py - y).toFixed(1)}`)
+      .join(' ');
+
+  function download() {
+    const url = URL.createObjectURL(new Blob([toDxf(layout.sheets, sheet)]));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `panel_${params.width}x${params.height}_${params.thickness}mm.dxf`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+</script>
+
+<main>
+  <aside>
+    <label>
+      Рисунок
+      <select bind:value={params.pattern} onchange={() => (params.waveY = wavelength[params.pattern])}>
+        {#each patterns as [value, name]}<option {value}>{name}</option>{/each}
+      </select>
+    </label>
+    <button onclick={surprise}>Удиви меня</button>
+    {#each sliders.filter(([key]) => (key === 'waveX' ? slanted : key.startsWith('center') ? !slanted : true)) as [key, label, min, max] (key)}
+      <label>
+        {label}{key.startsWith('center') ? '' : ', мм'}
+        <input type="number" bind:value={params[key]} {min} {max} />
+        <input type="range" bind:value={params[key]} {min} {max} />
+      </label>
+    {/each}
+    <label>
+      Толщина МДФ
+      <select bind:value={params.thickness}>
+        {#each thicknesses as t}<option value={t}>{t}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Фреза, Ø
+      <select bind:value={cutter}>
+        {#each cutters as c}<option value={c}>{c}</option>{/each}
+      </select>
+    </label>
+    <label>Запас между деталями <input type="number" bind:value={clearance} min="0" /></label>
+    <label>Отступ от края листа <input type="number" bind:value={margin} min="0" /></label>
+    <button onclick={download} disabled={!layout.sheets.length}>Скачать DXF</button>
+  </aside>
+
+  <section>
+    <nav>
+      <button disabled={tab === '3d'} onclick={() => (tab = '3d')}>3D-вид</button>
+      <button disabled={tab === 'sheets'} onclick={() => (tab = 'sheets')}>Раскрой</button>
+    </nav>
+    <p>Ламелей: {parts.length}, листов 2800×2100: {layout.sheets.length}</p>
+    {#if radius < cutter / 2}
+      <p class="warn">
+        Есть вогнутый участок R{radius.toFixed(1)}: фреза Ø{cutter} туда не зайдёт.
+      </p>
+    {/if}
+    {#if layout.skipped.length}
+      <p class="warn">Не помещаются на лист: {layout.skipped.length} шт.</p>
+    {/if}
+    {#if tab === '3d'}
+      <Preview3D {parts} {params} />
+    {:else}
+    {#each layout.sheets as placed}
+      <svg viewBox="0 0 {sheet.length} {sheet.width}">
+        <rect width={sheet.length} height={sheet.width} />
+        {#each placed as { part, x, y }}
+          <polygon points={points(part, x, y)} />
+          <text x={x + 20} y={sheet.width - y - 10}>{part.id}</text>
+        {/each}
+      </svg>
+    {/each}
+    {/if}
+  </section>
+</main>
+
+<style>
+  :global(body) { margin: 0; }
+  main { display: flex; gap: 24px; height: 100vh; padding: 8px; box-sizing: border-box; font-family: system-ui, sans-serif; }
+  aside { width: 260px; flex-shrink: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  label { display: flex; flex-direction: column; font-size: 14px; }
+  section { flex: 1; overflow-y: auto; }
+  p { margin: 0 0 8px; }
+  nav { display: flex; gap: 6px; margin-bottom: 8px; }
+  svg { display: block; width: 100%; max-height: calc(100vh - 90px); margin-bottom: 16px; }
+  rect { fill: #f4efe6; stroke: #555; stroke-width: 4; }
+  polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
+  text { font-size: 40px; }
+  .warn { color: #b00020; }
+</style>
