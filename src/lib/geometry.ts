@@ -19,6 +19,7 @@ export interface Params {
   map?: Gray; // сетка высот из картинки
   shelves: Shelf[];
   back: number; // спинка ламели за полкой, мм
+  nicheRadius: number; // скругление углов ламелей над полкой
   centerX: number; // центр рисунка, % ширины
   centerY: number; // центр рисунка, % высоты
   width: number; // ширина панели
@@ -180,13 +181,13 @@ export function span(p: Params, x: number): [number, number] {
 }
 
 /**
- * Дуга радиуса r, касательная к торцу ламели и к волне. side: -1 низ, 1 верх.
+ * Дуга радиуса r, касательная к волне и к прямой u = end (торец ламели или стенка ниши).
+ * side: -1 — волна выше прямой, 1 — ниже.
  * Возвращает точку касания с волной, высоту касания с торцом и bulge.
  */
-function fillet(p: Params, x: number, start: number, length: number, r: number, side: -1 | 1) {
-  const end = side < 0 ? 0 : length;
+function fillet(p: Params, x: number, start: number, end: number, r: number, side: -1 | 1) {
   const angle = (u: number) => Math.atan(depthAt(p, x, start + u).slope);
-  let lo = side < 0 ? 0 : length - 2 * r;
+  let lo = side < 0 ? end : end - 2 * r;
   let hi = lo + 2 * r;
   // ищем точку волны, от которой центр дуги стоит ровно в r от торца
   for (let i = 0; i < 40; i++) {
@@ -242,7 +243,7 @@ export function buildPart(p: Params, index: number, step = stepFor(p), notches: 
   const [start, end] = span(p, x);
   const length = end - start;
   const r = Math.min(p.endRadius, 0.9 * p.minDepth, length / 4);
-  const low = r > 0 ? fillet(p, x, start, length, r, -1) : undefined;
+  const low = r > 0 ? fillet(p, x, start, 0, r, -1) : undefined;
   const high = r > 0 ? fillet(p, x, start, length, r, 1) : undefined;
   const from = low?.u ?? 0;
   const to = high?.u ?? length; // между скруглениями идёт волна
@@ -250,8 +251,16 @@ export function buildPart(p: Params, index: number, step = stepFor(p), notches: 
   const top: Vertex[] = [];
   let right = to;
   for (const { u0, u1, tenon } of [...notches].sort((a, b) => b.u0 - a.u0)) {
-    top.push(...reversed(wave((u) => depthAt(p, x, start + u), u1, right, step)));
     const points: Vec[] = [[u1, p.back], [u0, p.back]];
+    // передний угол над полкой
+    const round = Math.max(0, Math.min(p.nicheRadius, (right - u1) / 2 - 5, 0.8 * (depthAt(p, x, start + u1).d - p.back)));
+    const corner = round > 0 ? fillet(p, x, start, u1, round, -1) : undefined;
+    const segment = reversed(wave((u) => depthAt(p, x, start + u), corner?.u ?? u1, right, step));
+    if (corner) {
+      segment[segment.length - 1].bulge = corner.bulge;
+      points.unshift([u1, corner.y]);
+    }
+    top.push(...segment);
     if (tenon) {
       const tip = u0 + tenon.height;
       points.push([u0, tenon.from], [tip, tenon.from], [tip, tenon.to], [u0, tenon.to]);

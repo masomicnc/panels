@@ -29,6 +29,7 @@
     endRadius: 0,
     shelves: [],
     back: 30,
+    nicheRadius: 20,
   });
   let equal = $state(false); // ширина = высота: круг, квадрат
   function keepEqual(changed: string) {
@@ -139,12 +140,14 @@
       height: 180,
     });
   }
-  const shelfFields = [
-    ['x', 'Слева'],
-    ['y', 'Верх полки от низа'],
-    ['width', 'Ширина'],
-    ['height', 'Высота ниши'],
-  ] as const;
+  const shelfFields = $derived(
+    [
+      ['x', 'Слева', 0, params.width - 100],
+      ['y', 'Верх полки от низа', 0, params.height],
+      ['width', 'Ширина', 60, params.width],
+      ['height', 'Высота ниши', 50, params.height],
+    ] as const,
+  );
 
   const built = $derived(buildPanel(panel, cutter));
   const parts = $derived(built.parts);
@@ -181,7 +184,7 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const defaults = { ...params, waveShift: 0, endRadius: 0, shelves: [], back: 30, cutter, margin, clearance, equal };
+      const defaults = { ...params, waveShift: 0, endRadius: 0, shelves: [], back: 30, nicheRadius: 0, cutter, margin, clearance, equal };
       const variant = openVariant(await file.text(), defaults);
       ({ cutter, margin, clearance, equal, ...params } = variant.settings);
       picture = variant.picture;
@@ -231,8 +234,12 @@
     {#each params.shelves as shelf, n}
       <fieldset>
         <legend>Полка {n + 1}, мм</legend>
-        {#each shelfFields as [key, label]}
-          <label>{label} <input type="number" step="10" bind:value={shelf[key]} /></label>
+        {#each shelfFields as [key, label, min, max]}
+          <label>
+            {label}
+            <input type="number" bind:value={shelf[key]} {min} {max} />
+            <input type="range" bind:value={shelf[key]} {min} {max} />
+          </label>
         {/each}
         <button onclick={() => params.shelves.splice(n, 1)}>Удалить</button>
       </fieldset>
@@ -240,6 +247,11 @@
     <button onclick={addShelf}>Добавить полку</button>
     {#if params.shelves.length}
       <label>Спинка за полкой, мм <input type="number" min="20" max="80" bind:value={params.back} /></label>
+      <label>
+        Скругление над полкой, мм
+        <input type="number" bind:value={params.nicheRadius} min="0" max="60" />
+        <input type="range" bind:value={params.nicheRadius} min="0" max="60" />
+      </label>
     {/if}
     <label>
       Толщина МДФ
@@ -308,9 +320,8 @@
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
   .pocket { fill: #9a7446; }
-  fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-items: end; margin: 0; }
+  fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
   fieldset input { width: 100%; box-sizing: border-box; }
-  fieldset button { grid-column: 1 / -1; }
   .check { flex-direction: row; gap: 6px; }
   aside > button:last-child { position: sticky; bottom: 0; flex-shrink: 0; padding: 6px; }
   .files { display: flex; gap: 6px; }

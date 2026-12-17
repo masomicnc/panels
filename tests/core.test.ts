@@ -7,7 +7,7 @@ import { buildPanel } from '../src/lib/shelves';
 const base: Params = {
   shape: 'rect', pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
-  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0, endRadius: 0, shelves: [], back: 30,
+  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0, endRadius: 0, shelves: [], back: 30, nicheRadius: 0,
 };
 const sheet = { length: 2800, width: 2100, margin: 10, spacing: 15 };
 
@@ -184,6 +184,25 @@ describe('полки', () => {
       }
       expect(pocket[2].y).toBeLessThan(depthAt(p, x, board.start - p.thickness / 2).d - rear - 3);
     }
+  });
+
+  it('скругление над полкой не сдвигает вырез', () => {
+    const rounded = buildPanel({ ...p, nicheRadius: 25 }, 12);
+    expect(rounded.problems).toEqual([]);
+    let count = 0;
+    rounded.parts.forEach((part, i) => {
+      if (part.shelf || part.outline.length === parts[i].outline.length && part.outline.every((v, j) => v.x === parts[i].outline[j].x)) return;
+      count++;
+      const u1 = 300 + 180 - part.start;
+      // стенка ниши: от конца дуги вниз до спинки
+      const k = part.outline.findIndex((v, j) => v.x === u1 && part.outline[j + 1].x === u1 && part.outline[j + 1].y === p.back);
+      const a = part.outline[k - 1];
+      const b = part.outline[k];
+      const chord = Math.hypot(b.x - a.x, b.y - a.y);
+      expect((chord * (1 + a.bulge ** 2)) / (4 * a.bulge)).toBeCloseTo(25, 3);
+      for (const [u, y] of flatten(part.outline, 64)) if (u > u1 - 1e-6 && u < part.length - 1) expect(y).toBeGreaterThan(p.back - 1e-6);
+    });
+    expect(count).toBeGreaterThan(5);
   });
 
   it('невозможные полки объясняются и не портят ламели', () => {
