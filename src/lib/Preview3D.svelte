@@ -28,6 +28,17 @@
 
   $effect(() => {
     parts.forEach((part) => {
+      if (part.shelf) {
+        const rear = params.back + 3;
+        const plan = new THREE.Shape(
+          flatten(part.outline).map(([x, y]) => new THREE.Vector2(part.x - x - params.width / 2, y + rear)),
+        );
+        const board = new THREE.ExtrudeGeometry(plan, { depth: params.thickness, bevelEnabled: false });
+        board.rotateX(Math.PI / 2);
+        board.translate(0, part.start - params.height / 2, 0);
+        panel.add(new THREE.Mesh(board, wood));
+        return;
+      }
       const shape = new THREE.Shape(flatten(part.outline).map(([x, y]) => new THREE.Vector2(x, y)));
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: params.thickness,

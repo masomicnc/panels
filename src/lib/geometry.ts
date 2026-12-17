@@ -17,6 +17,8 @@ export interface Params {
   smooth: number; // картинка: размер самой мелкой детали, мм
   invert: boolean; // картинка: тёмное выступает
   map?: Gray; // сетка высот из картинки
+  shelves: Shelf[];
+  back: number; // спинка ламели за полкой, мм
   centerX: number; // центр рисунка, % ширины
   centerY: number; // центр рисунка, % высоты
   width: number; // ширина панели
@@ -31,6 +33,20 @@ export interface Params {
   endRadius: number; // скругление передних углов на концах ламелей
 }
 
+export interface Shelf {
+  x: number; // левый край ниши от левого края панно
+  y: number; // верх полки от низа панно
+  width: number;
+  height: number; // высота ниши над полкой
+}
+
+/** Вырез в ламели под одну нишу; u — вдоль ламели от её низа. */
+export interface Notch {
+  u0: number; // низ полки: грань, на которой она лежит
+  u1: number; // верх ниши
+  tenon?: { from: number; to: number; height: number }; // from, to — от стены
+}
+
 export interface Part {
   id: number;
   x: number; // середина ламели по ширине панно
@@ -38,6 +54,9 @@ export interface Part {
   length: number; // по X
   depth: number; // габарит по Y
   outline: Vertex[]; // замкнутый контур, против часовой
+  shelf?: number; // номер полки; тогда x — правый край доски, start — её верх
+  pockets?: Vertex[][]; // глухие пазы (деталь лежит низом вверх)
+  pocketDepth?: number;
 }
 
 export function slatCount(p: Params): number {
@@ -121,10 +140,10 @@ export function biarc(p1: Vec, t1: Vec, p2: Vec, t2: Vec) {
   };
 }
 
-const stepFor = (p: Params) => (p.pattern === 'image' ? p.smooth : Math.min(40, p.waveY / 16));
+export const stepFor = (p: Params) => (p.pattern === 'image' ? p.smooth : Math.min(40, p.waveY / 16));
 
 /** Короче этого ламели по краям формы не делаем. */
-const MIN_LENGTH = 60;
+export const MIN_LENGTH = 60;
 
 /** Середина ламели по ширине; набор ламелей стоит по центру панно. */
 export function slatX(p: Params, index: number): number {
@@ -184,7 +203,41 @@ function fillet(p: Params, x: number, start: number, length: number, r: number, 
   };
 }
 
-export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
+/** Волна y = f(u) от from до to касательными дугами, слева направо. */
+export function wave(
+  f: (u: number) => { d: number; slope: number },
+  from: number,
+  to: number,
+  step: number,
+): Vertex[] {
+  const n = Math.max(1, Math.ceil((to - from) / step));
+  const nodes = Array.from({ length: n + 1 }, (_, i) => {
+    const u = from + ((to - from) * i) / n;
+    const { d, slope } = f(u);
+    return { point: [u, d] as Vec, tangent: unit(1, slope) };
+  });
+  const out: Vertex[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    const b = nodes[i + 1];
+    const arc = biarc(a.point, a.tangent, b.point, b.tangent);
+    out.push({ x: a.point[0], y: a.point[1], bulge: arc.bulge1 });
+    out.push({ x: arc.joint[0], y: arc.joint[1], bulge: arc.bulge2 });
+  }
+  const last = nodes[n].point;
+  out.push({ x: last[0], y: last[1], bulge: 0 });
+  return out;
+}
+
+/** Тот же путь справа налево: в контуре так получается обход против часовой. */
+export function reversed(path: Vertex[]): Vertex[] {
+  return path.map((_, i) => {
+    const j = path.length - 1 - i;
+    return { x: path[j].x, y: path[j].y, bulge: j > 0 ? -path[j - 1].bulge : 0 };
+  });
+}
+
+export function buildPart(p: Params, index: number, step = stepFor(p), notches: Notch[] = []): Part {
   const x = slatX(p, index);
   const [start, end] = span(p, x);
   const length = end - start;
@@ -193,36 +246,25 @@ export function buildPart(p: Params, index: number, step = stepFor(p)): Part {
   const high = r > 0 ? fillet(p, x, start, length, r, 1) : undefined;
   const from = low?.u ?? 0;
   const to = high?.u ?? length; // между скруглениями идёт волна
-  const n = Math.max(1, Math.ceil((to - from) / step));
-  const nodes = Array.from({ length: n + 1 }, (_, i) => {
-    const u = from + ((to - from) * i) / n;
-    const { d, slope } = depthAt(p, x, start + u);
-    return { point: [u, d] as Vec, tangent: unit(1, slope) };
-  });
-
-  // Волнистый край строим слева направо ...
-  const wave: Vertex[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = nodes[i];
-    const b = nodes[i + 1];
-    const arc = biarc(a.point, a.tangent, b.point, b.tangent);
-    wave.push({ x: a.point[0], y: a.point[1], bulge: arc.bulge1 });
-    wave.push({ x: arc.joint[0], y: arc.joint[1], bulge: arc.bulge2 });
+  // верх контура справа налево: куски волны, между ними вырезы под полки
+  const top: Vertex[] = [];
+  let right = to;
+  for (const { u0, u1, tenon } of [...notches].sort((a, b) => b.u0 - a.u0)) {
+    top.push(...reversed(wave((u) => depthAt(p, x, start + u), u1, right, step)));
+    const points: Vec[] = [[u1, p.back], [u0, p.back]];
+    if (tenon) {
+      const tip = u0 + tenon.height;
+      points.push([u0, tenon.from], [tip, tenon.from], [tip, tenon.to], [u0, tenon.to]);
+    }
+    top.push(...points.map(([px, py]) => ({ x: px, y: py, bulge: 0 })));
+    right = u0;
   }
-  const last = nodes[n].point;
-  wave.push({ x: last[0], y: last[1], bulge: 0 });
-
-  // ... а в контур кладём справа налево, чтобы обход был против часовой.
-  const back: Vertex[] = wave
-    .map((_, i) => {
-      const j = wave.length - 1 - i;
-      return { x: wave[j].x, y: wave[j].y, bulge: j > 0 ? -wave[j - 1].bulge : 0 };
-    });
+  top.push(...reversed(wave((u) => depthAt(p, x, start + u), from, right, step)));
 
   const outline: Vertex[] = [
     { x: 0, y: 0, bulge: 0 },
     { x: length, y: 0, bulge: 0 },
-    ...back,
+    ...top,
   ];
   if (low && high) {
     outline[outline.length - 1].bulge = low.bulge;

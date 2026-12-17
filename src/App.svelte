@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { buildParts, flatten, minConcaveRadius, type Params, type Pattern, type Shape } from './lib/geometry';
+  import { flatten, minConcaveRadius, type Params, type Pattern, type Shape } from './lib/geometry';
+  import { buildPanel } from './lib/shelves';
   import { nest, type Sheet } from './lib/nesting';
   import { toDxf } from './lib/dxf';
   import { openVariant, saveVariant } from './lib/variant';
@@ -26,6 +27,8 @@
     waveX: 900,
     waveShift: 0,
     endRadius: 0,
+    shelves: [],
+    back: 30,
   });
   let equal = $state(false); // ширина = высота: круг, квадрат
   function keepEqual(changed: string) {
@@ -127,12 +130,29 @@
     return true;
   };
 
-  const parts = $derived(buildParts(panel));
+  function addShelf() {
+    const even = params.shelves.length % 2;
+    params.shelves.push({
+      x: Math.round(params.width * (even ? 0.12 : 0.55)),
+      y: Math.round(params.height * (even ? 0.55 : 0.35)),
+      width: Math.round(Math.min(500, params.width * 0.33)),
+      height: 180,
+    });
+  }
+  const shelfFields = [
+    ['x', 'Слева'],
+    ['y', 'Верх полки от низа'],
+    ['width', 'Ширина'],
+    ['height', 'Высота ниши'],
+  ] as const;
+
+  const built = $derived(buildPanel(panel, cutter));
+  const parts = $derived(built.parts);
   const layout = $derived(nest(parts, sheet));
   const radius = $derived(minConcaveRadius(parts));
 
-  const points = (part: (typeof parts)[number], x: number, y: number) =>
-    flatten(part.outline)
+  const points = (outline: (typeof parts)[number]['outline'], x: number, y: number) =>
+    flatten(outline)
       .map(([px, py]) => `${(px + x).toFixed(1)},${(sheet.width - py - y).toFixed(1)}`)
       .join(' ');
 
@@ -161,7 +181,7 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const defaults = { ...params, waveShift: 0, endRadius: 0, cutter, margin, clearance, equal };
+      const defaults = { ...params, waveShift: 0, endRadius: 0, shelves: [], back: 30, cutter, margin, clearance, equal };
       const variant = openVariant(await file.text(), defaults);
       ({ cutter, margin, clearance, equal, ...params } = variant.settings);
       picture = variant.picture;
@@ -208,6 +228,19 @@
         <input type="range" bind:value={params[key]} oninput={() => keepEqual(key)} {min} {max} />
       </label>
     {/each}
+    {#each params.shelves as shelf, n}
+      <fieldset>
+        <legend>Полка {n + 1}, мм</legend>
+        {#each shelfFields as [key, label]}
+          <label>{label} <input type="number" step="10" bind:value={shelf[key]} /></label>
+        {/each}
+        <button onclick={() => params.shelves.splice(n, 1)}>Удалить</button>
+      </fieldset>
+    {/each}
+    <button onclick={addShelf}>Добавить полку</button>
+    {#if params.shelves.length}
+      <label>Спинка за полкой, мм <input type="number" min="20" max="80" bind:value={params.back} /></label>
+    {/if}
     <label>
       Толщина МДФ
       <select bind:value={params.thickness}>
@@ -230,7 +263,11 @@
       <button disabled={tab === '3d'} onclick={() => (tab = '3d')}>3D-вид</button>
       <button disabled={tab === 'sheets'} onclick={() => (tab = 'sheets')}>Раскрой</button>
     </nav>
-    <p>Ламелей: {parts.length}, листов 2800×2100: {layout.sheets.length}</p>
+    <p>
+      Ламелей: {parts.filter((part) => !part.shelf).length}{#if params.shelves.length}, полок:
+        {parts.filter((part) => part.shelf).length}{/if}, листов 2800×2100: {layout.sheets.length}
+    </p>
+    {#each built.problems as problem}<p class="warn">{problem}</p>{/each}
     {#if radius < cutter / 2}
       <p class="warn">
         Есть вогнутый участок R{radius.toFixed(1)}: фреза Ø{cutter} туда не зайдёт.
@@ -246,7 +283,10 @@
       <svg viewBox="0 0 {sheet.length} {sheet.width}">
         <rect width={sheet.length} height={sheet.width} />
         {#each placed as { part, x, y }}
-          <polygon points={points(part, x, y)} />
+          <polygon points={points(part.outline, x, y)} />
+          {#each part.pockets ?? [] as pocket}
+            <polygon class="pocket" points={points(pocket, x, y)} />
+          {/each}
           <text x={x + 20} y={sheet.width - y - 10}>{part.id}</text>
         {/each}
       </svg>
@@ -267,6 +307,10 @@
   rect { fill: #f4efe6; stroke: #555; stroke-width: 4; }
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
+  .pocket { fill: #9a7446; }
+  fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-items: end; margin: 0; }
+  fieldset input { width: 100%; box-sizing: border-box; }
+  fieldset button { grid-column: 1 / -1; }
   .check { flex-direction: row; gap: 6px; }
   aside > button:last-child { position: sticky; bottom: 0; flex-shrink: 0; padding: 6px; }
   .files { display: flex; gap: 6px; }

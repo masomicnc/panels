@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildParts, depthAt, flatten, slatX, span, type Params } from '../src/lib/geometry';
 import { heightMap } from '../src/lib/image';
 import { nest } from '../src/lib/nesting';
+import { buildPanel } from '../src/lib/shelves';
 
 const base: Params = {
   shape: 'rect', pattern: 'waves', smooth: 30, invert: false, centerX: 35, centerY: 50,
   width: 1800, height: 770, thickness: 18, gap: 18,
-  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0, endRadius: 0,
+  minDepth: 50, maxDepth: 150, waveY: 600, waveX: 900, waveShift: 0, endRadius: 0, shelves: [], back: 30,
 };
 const sheet = { length: 2800, width: 2100, margin: 10, spacing: 15 };
 
@@ -148,4 +149,46 @@ it('скругление концов: дуги касаются торца и �
       expect(Math.cos(out - next)).toBeCloseTo(1, 5);
     }
   }
+});
+
+describe('полки', () => {
+  const p: Params = {
+    ...base, minDepth: 100, maxDepth: 200,
+    shelves: [{ x: 900, y: 300, width: 500, height: 180 }],
+  };
+  const { parts, problems } = buildPanel(p, 12);
+  const board = parts.find((part) => part.shelf)!;
+  const slats = parts.filter((part) => !part.shelf);
+
+  it('доска и вырезы', () => {
+    expect(problems).toEqual([]);
+    expect(slats.length).toBe(buildPanel({ ...p, shelves: [] }, 12).parts.length);
+    expect(board.pockets!.length).toBeGreaterThan(5);
+    expect(board.pocketDepth).toBe(10);
+  });
+
+  it('каждый паз накрывает свой шип и не выходит за доску', () => {
+    for (const pocket of board.pockets!) {
+      const x = board.x - (pocket[0].x + pocket[1].x) / 2; // обратно из зеркального вида
+      const slat = slats.find((s) => Math.abs(s.x - x) < 0.01)!;
+      const u0 = board.start - p.thickness - slat.start;
+      const tip = slat.outline.filter((v) => Math.abs(v.x - (u0 + 9)) < 1e-6).map((v) => v.y);
+      expect(tip).toHaveLength(2);
+      const rear = p.back + 6;
+      expect(pocket[0].y + rear).toBeCloseTo(Math.min(...tip) - 6);
+      expect(pocket[2].y + rear).toBeCloseTo(Math.max(...tip) + 6);
+      for (const c of pocket) {
+        expect(c.y).toBeGreaterThan(3);
+        expect(c.x).toBeGreaterThan(0);
+        expect(c.x).toBeLessThan(board.length);
+      }
+      expect(pocket[2].y).toBeLessThan(depthAt(p, x, board.start - p.thickness / 2).d - rear - 3);
+    }
+  });
+
+  it('невозможные полки объясняются и не портят ламели', () => {
+    const bad = buildPanel({ ...p, shelves: [{ x: 900, y: 30, width: 500, height: 180 }, p.shelves[0], p.shelves[0]] }, 12);
+    expect(bad.problems).toHaveLength(2);
+    expect(bad.parts.filter((part) => part.shelf)).toHaveLength(1);
+  });
 });
