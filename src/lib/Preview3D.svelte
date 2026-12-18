@@ -9,6 +9,7 @@
   scene.background = new THREE.Color(0x3a3a3a);
   const panel = new THREE.Group();
   const wood = new THREE.MeshStandardMaterial({ color: 0xb8874f, roughness: 0.7 });
+  const backing = new THREE.MeshStandardMaterial({ color: 0x8a6a45, roughness: 0.8 });
   const wall = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshStandardMaterial({ color: 0xbdbab4, roughness: 1 }),
@@ -28,6 +29,16 @@
 
   $effect(() => {
     parts.forEach((part) => {
+      if (part.plate) {
+        const path = (outline: typeof part.outline) =>
+          flatten(outline, 16).map(([x, y]) => new THREE.Vector2(x + part.x - params.width / 2, y + part.start - params.height / 2));
+        const plan = new THREE.Shape(path(part.outline));
+        part.holes?.forEach((hole) => plan.holes.push(new THREE.Path(path(hole))));
+        const geometry = new THREE.ExtrudeGeometry(plan, { depth: part.plateT, bevelEnabled: false });
+        geometry.translate(0, 0, part.plateZ ?? 0);
+        panel.add(new THREE.Mesh(geometry, backing));
+        return;
+      }
       if (part.shelf) {
         const rear = params.back + 3;
         const plan = new THREE.Shape(
@@ -39,7 +50,9 @@
         panel.add(new THREE.Mesh(board, wood));
         return;
       }
-      const shape = new THREE.Shape(flatten(part.outline).map(([x, y]) => new THREE.Vector2(x, y)));
+      const shape = new THREE.Shape(
+        flatten(part.outline).map(([x, y]) => new THREE.Vector2(x, y - (part.base ?? 0))),
+      );
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: params.thickness,
         bevelEnabled: false,
@@ -49,6 +62,7 @@
       geometry.translate(left, part.start - params.height / 2, 0);
       panel.add(new THREE.Mesh(geometry, wood));
     });
+    wall.position.z = -Math.max(0, ...parts.map((part) => part.base ?? 0)) - 1;
     wall.scale.set(params.width * 1.6, params.height * 1.8, 1);
     return () => {
       panel.children.forEach((mesh) => (mesh as THREE.Mesh).geometry.dispose());

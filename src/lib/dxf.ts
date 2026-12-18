@@ -13,7 +13,7 @@ function polyline(layer: string, vertices: Vertex[]): (string | number)[] {
   ];
 }
 
-/** DXF R12, миллиметры. Листы стоят в ряд по X. Слои: PARTS, SHEET, LABEL, POCKET_<глубина>. */
+/** DXF R12, миллиметры. Листы стоят в ряд по X. Слои: PARTS, SHEET, LABEL, POCKET_<глубина>, HOLES (сквозные прорези). */
 export function toDxf(sheets: Placed[][], s: Sheet): string {
   const entities = sheets.flatMap((placed, i) => {
     const offset = i * (s.length + 200);
@@ -29,6 +29,9 @@ export function toDxf(sheets: Placed[][], s: Sheet): string {
         ...polyline(
           'PARTS',
           part.outline.map((v) => ({ x: v.x + x + offset, y: v.y + y, bulge: v.bulge })),
+        ),
+        ...(part.holes ?? []).flatMap((hole) =>
+          polyline('HOLES', hole.map((v) => ({ x: v.x + x + offset, y: v.y + y, bulge: v.bulge }))),
         ),
         ...(part.pockets ?? []).flatMap((pocket) =>
           polyline(

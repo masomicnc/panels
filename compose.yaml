@@ -1,7 +1,10 @@
 services:
   panel-generator:
-    image: registry.kosmas.xyz/mas-kon/panel-generator:${TAG:-1.0}
+    image: registry.kosmas.xyz/library/panel-generator:${TAG:-1.0}
     container_name: panel-generator
     restart: unless-stopped
     ports:
       - "8085:80"
+    volumes:
+      # файл должен лежать рядом с compose.yaml, иначе docker создаст на его месте папку
+      - ./config.json:/usr/share/nginx/html/config.json:ro

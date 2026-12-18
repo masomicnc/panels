@@ -20,6 +20,9 @@ export interface Params {
   shelves: Shelf[];
   back: number; // спинка ламели за полкой, мм
   nicheRadius: number; // скругление углов ламелей над полкой
+  mount: boolean; // крюки на ламелях и задняя плита
+  plate: number; // толщина задней плиты
+  neck: number; // высота шейки крюка
   centerX: number; // центр рисунка, % ширины
   centerY: number; // центр рисунка, % высоты
   width: number; // ширина панели
@@ -58,6 +61,11 @@ export interface Part {
   shelf?: number; // номер полки; тогда x — правый край доски, start — её верх
   pockets?: Vertex[][]; // глухие пазы (деталь лежит низом вверх)
   pocketDepth?: number;
+  base?: number; // y тыльной кромки ламели: за ней крюки
+  holes?: Vertex[][]; // сквозные прорези
+  plate?: boolean; // задняя плита; тогда x — левый край, start — низ
+  plateZ?: number; // задняя грань плиты от тыльной кромки ламелей
+  plateT?: number;
 }
 
 export function slatCount(p: Params): number {
@@ -238,7 +246,13 @@ export function reversed(path: Vertex[]): Vertex[] {
   });
 }
 
-export function buildPart(p: Params, index: number, step = stepFor(p), notches: Notch[] = []): Part {
+export function buildPart(
+  p: Params,
+  index: number,
+  step = stepFor(p),
+  notches: Notch[] = [],
+  hooks: Vertex[] = [], // вставляются в тыльную кромку
+): Part {
   const x = slatX(p, index);
   const [start, end] = span(p, x);
   const length = end - start;
@@ -280,6 +294,7 @@ export function buildPart(p: Params, index: number, step = stepFor(p), notches: 
     outline.splice(2, 0, { x: length, y: high.y, bulge: high.bulge });
     outline.push({ x: 0, y: low.y, bulge: 0 });
   }
+  outline.splice(1, 0, ...hooks);
 
   return { id: index + 1, x, start, length, depth: maxY(outline), outline };
 }

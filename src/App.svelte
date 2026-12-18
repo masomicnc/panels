@@ -5,10 +5,17 @@
   import { toDxf } from './lib/dxf';
   import { openVariant, saveVariant } from './lib/variant';
   import { heightMap, loadGray, type Gray } from './lib/image';
+  import { defaultConfig, loadConfig, nearest } from './lib/config';
   import Preview3D from './lib/Preview3D.svelte';
+  import { onMount } from 'svelte';
 
-  const cutters = [6, 8, 12];
-  const thicknesses = [10, 12, 16, 18, 22];
+  // толщины, фрезы и листы лежат в config.json, их можно менять без пересборки
+  let config = $state(defaultConfig);
+  let configProblems: string[] = $state([]);
+  let sheetIndex = $state(0);
+  const cutters = $derived(config.cutters);
+  const thicknesses = $derived(config.thicknesses);
+  const size = $derived(config.sheets[sheetIndex] ?? config.sheets[0]);
 
   let params: Params = $state({
     shape: 'rect',
@@ -30,6 +37,9 @@
     shelves: [],
     back: 30,
     nicheRadius: 20,
+    mount: true,
+    plate: 12,
+    neck: 20,
   });
   let equal = $state(false); // ширина = высота: круг, квадрат
   function keepEqual(changed: string) {
@@ -41,7 +51,7 @@
     if (equal) params.width = params.height = Math.min(params.width, params.height);
   }
 
-  let cutter = $state(12);
+  let cutter = $state(6);
   let margin = $state(10);
   let clearance = $state(3);
   let tab: '3d' | 'sheets' = $state('3d');
@@ -83,7 +93,7 @@
     params.waveX = random(400, 2000);
   }
 
-  const sliders: [Exclude<keyof Params, 'shape' | 'pattern' | 'invert' | 'map'>, string, number, number][] = [
+  const sliders: [Exclude<keyof Params, 'shape' | 'pattern' | 'invert' | 'map' | 'mount'>, string, number, number][] = [
     ['width', 'Ширина панели', 100, 2800],
     ['height', 'Высота панели', 200, 2750],
     ['gap', 'Промежуток', 5, 60],
@@ -99,8 +109,8 @@
   ];
 
   const sheet: Sheet = $derived({
-    length: 2800,
-    width: 2100,
+    length: size.length,
+    width: size.width,
     margin,
     spacing: cutter + clearance,
   });
@@ -174,6 +184,16 @@
 
   let variantError = $state('');
 
+  onMount(async () => {
+    const loaded = await loadConfig(`${import.meta.env.BASE_URL}config.json`);
+    config = loaded.config;
+    configProblems = loaded.problems;
+    sheetIndex = 0;
+    params.thickness = nearest(config.thicknesses, params.thickness);
+    params.plate = nearest(config.thicknesses, params.plate);
+    cutter = nearest(config.cutters, cutter);
+  });
+
   function save() {
     const settings = { ...params, cutter, margin, clearance, equal };
     saveFile(saveVariant({ settings, picture }), `${fileName()}.json`);
@@ -184,7 +204,7 @@
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const defaults = { ...params, waveShift: 0, endRadius: 0, shelves: [], back: 30, nicheRadius: 0, cutter, margin, clearance, equal };
+      const defaults = { ...params, waveShift: 0, endRadius: 0, shelves: [], back: 30, nicheRadius: 0, mount: false, plate: 12, neck: 20, cutter, margin, clearance, equal };
       const variant = openVariant(await file.text(), defaults);
       ({ cutter, margin, clearance, equal, ...params } = variant.settings);
       picture = variant.picture;
@@ -253,6 +273,21 @@
         <input type="range" bind:value={params.nicheRadius} min="0" max="60" />
       </label>
     {/if}
+    <label class="check"><input type="checkbox" bind:checked={params.mount} /> Крюки и задняя плита</label>
+    {#if params.mount}
+      <label>
+        Толщина плиты
+        <select bind:value={params.plate}>
+          {#each thicknesses as t}<option value={t}>{t}</option>{/each}
+        </select>
+      </label>
+      <label>
+        Шейка крюка, мм
+        <input type="number" bind:value={params.neck} min="20" max="40" />
+        <input type="range" bind:value={params.neck} min="20" max="40" />
+      </label>
+      <p class="hint">За плитой нужен зазор от стены не меньше 17 мм: там стоят головки крюков (15 мм).</p>
+    {/if}
     <label>
       Толщина МДФ
       <select bind:value={params.thickness}>
@@ -263,6 +298,12 @@
       Фреза, Ø
       <select bind:value={cutter}>
         {#each cutters as c}<option value={c}>{c}</option>{/each}
+      </select>
+    </label>
+    <label>
+      Лист
+      <select bind:value={sheetIndex}>
+        {#each config.sheets as s, i}<option value={i}>{s.name}</option>{/each}
       </select>
     </label>
     <label>Запас между деталями <input type="number" bind:value={clearance} min="0" /></label>
@@ -276,11 +317,12 @@
       <button disabled={tab === 'sheets'} onclick={() => (tab = 'sheets')}>Раскрой</button>
     </nav>
     <p>
-      Ламелей: {parts.filter((part) => !part.shelf).length}{#if params.shelves.length}, полок:
-        {parts.filter((part) => part.shelf).length}{/if}, листов 2800×2100: {layout.sheets.length}
+      Ламелей: {parts.filter((part) => !part.shelf && !part.plate).length}{#if params.shelves.length}, полок:
+        {parts.filter((part) => part.shelf).length}{/if}{#if parts.some((part) => part.plate)}, плита 1{/if}, листов {size.length}×{size.width}: {layout.sheets.length}
     </p>
+    {#each configProblems as problem}<p class="warn">{problem}</p>{/each}
     {#each built.problems as problem}<p class="warn">{problem}</p>{/each}
-    {#if radius < cutter / 2}
+    {#if radius < cutter / 2 - 0.01}
       <p class="warn">
         Есть вогнутый участок R{radius.toFixed(1)}: фреза Ø{cutter} туда не зайдёт.
       </p>
@@ -298,6 +340,9 @@
           <polygon points={points(part.outline, x, y)} />
           {#each part.pockets ?? [] as pocket}
             <polygon class="pocket" points={points(pocket, x, y)} />
+          {/each}
+          {#each part.holes ?? [] as hole}
+            <polygon class="hole" points={points(hole, x, y)} />
           {/each}
           <text x={x + 20} y={sheet.width - y - 10}>{part.id}</text>
         {/each}
@@ -320,6 +365,8 @@
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }
   text { font-size: 40px; }
   .pocket { fill: #9a7446; }
+  .hole { fill: #f4efe6; stroke-width: 1; }
+  .hint { font-size: 12px; margin: 0; color: #555; }
   fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; min-width: 0; }
   fieldset input { width: 100%; box-sizing: border-box; }
   .check { flex-direction: row; gap: 6px; }

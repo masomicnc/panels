@@ -1,3 +1,4 @@
+import { buildPlate, hookStarts, hookVertices, minSlatLength, mountSpec, type Mount, type SlatInfo } from './mount';
 import {
   MIN_LENGTH, buildPart, depthAt, reversed, slatCount, slatX, span, stepFor, wave,
   type Notch, type Params, type Part, type Shelf, type Vertex,
@@ -106,7 +107,36 @@ export function buildPanel(p: Params, cutter: number): { parts: Part[]; problems
     for (const [i, notch] of result.notches) notches.set(i, [...(notches.get(i) ?? []), notch]);
     boards.push({ ...result.board, shelf: n + 1 });
   });
-  const slats = Array.from({ length: slatCount(p) }, (_, i) => buildPart(p, i, undefined, notches.get(i)))
-    .filter((part) => part.length >= MIN_LENGTH);
-  return { parts: [...slats, ...boards].map((part, i) => ({ ...part, id: i + 1 })), problems };
+  let mount: Mount | undefined;
+  if (p.mount) {
+    const spec = mountSpec(p, cutter);
+    if (typeof spec === 'string') problems.push(`Крепление: ${spec}`);
+    else mount = spec;
+  }
+  const minLength = mount ? Math.max(MIN_LENGTH, minSlatLength(mount)) : MIN_LENGTH;
+  const base = mount ? mount.neckLength + mount.headLength : 0;
+  const hung: SlatInfo[] = [];
+  const slats: Omit<Part, 'id'>[] = [];
+  for (let i = 0; i < slatCount(p); i++) {
+    const x = slatX(p, i);
+    const [start, end] = span(p, x);
+    if (end - start < minLength) continue;
+    const starts = mount ? hookStarts(mount, end - start) : [];
+    const hooks = mount ? starts.flatMap((a) => hookVertices(mount, a)) : [];
+    const part = buildPart(p, i, undefined, notches.get(i), hooks);
+    if (!mount) {
+      slats.push(part);
+      continue;
+    }
+    hung.push({ x, start, length: end - start, starts });
+    // тыльная кромка ламели на y = base, чтобы раскрой считал от кончиков головок
+    slats.push({
+      ...part,
+      base,
+      depth: part.depth + base,
+      outline: part.outline.map((v) => ({ ...v, y: v.y + base })),
+    });
+  }
+  const plate = mount && hung.length ? [buildPlate(p, mount, hung)] : [];
+  return { parts: [...slats, ...boards, ...plate].map((part, i) => ({ ...part, id: i + 1 })), problems };
 }
