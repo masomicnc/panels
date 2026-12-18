@@ -55,6 +55,7 @@
   let margin = $state(10);
   let clearance = $state(3);
   let tab: '3d' | 'sheets' = $state('3d');
+  let show = $state({ wall: true, plate: true, slats: true, shelves: true });
 
   const shapes: [Shape, string][] = [
     ['rect', 'Прямоугольник'],
@@ -315,6 +316,12 @@
     <nav>
       <button disabled={tab === '3d'} onclick={() => (tab = '3d')}>3D-вид</button>
       <button disabled={tab === 'sheets'} onclick={() => (tab = 'sheets')}>Раскрой</button>
+      {#if tab === '3d'}
+        <label class="check"><input type="checkbox" bind:checked={show.wall} /> Стена</label>
+        {#if params.mount}<label class="check"><input type="checkbox" bind:checked={show.plate} /> Плита</label>{/if}
+        <label class="check"><input type="checkbox" bind:checked={show.slats} /> Ламели</label>
+        {#if params.shelves.length}<label class="check"><input type="checkbox" bind:checked={show.shelves} /> Полки</label>{/if}
+      {/if}
     </nav>
     <p>
       Ламелей: {parts.filter((part) => !part.shelf && !part.plate).length}{#if params.shelves.length}, полок:
@@ -331,7 +338,7 @@
       <p class="warn">Не помещаются на лист: {layout.skipped.length} шт.</p>
     {/if}
     {#if tab === '3d'}
-      <Preview3D {parts} params={panel} />
+      <Preview3D {parts} params={panel} {show} />
     {:else}
     {#each layout.sheets as placed}
       <svg viewBox="0 0 {sheet.length} {sheet.width}">
@@ -359,7 +366,8 @@
   label { display: flex; flex-direction: column; font-size: 14px; }
   section { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; }
   p { margin: 0 0 8px; }
-  nav { display: flex; gap: 6px; margin-bottom: 8px; }
+  nav { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
+  nav .check { margin-left: 8px; }
   svg { display: block; width: 100%; max-height: calc(100dvh - 90px); margin-bottom: 16px; }
   rect { fill: #f4efe6; stroke: #555; stroke-width: 4; }
   polygon { fill: #d8b98a; stroke: #3d2b16; stroke-width: 2; }

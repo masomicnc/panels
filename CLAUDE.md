@@ -26,7 +26,7 @@ npm run build
 | `src/lib/nesting.ts` | укладка рядами по габаритным прямоугольникам |
 | `src/lib/dxf.ts` | DXF R12: слои PARTS, SHEET, LABEL, POCKET_*, HOLES |
 | `src/lib/variant.ts` | сохранение и открытие варианта (JSON, картинка внутри) |
-| `src/lib/Preview3D.svelte` | Three.js |
+| `src/lib/Preview3D.svelte` | Three.js; стену, плиту, ламели и полки можно скрывать (`show`), геометрия не пересобирается |
 | `src/App.svelte` | интерфейс, настройки по умолчанию, мобильная вёрстка |
 
 ## Как устроено

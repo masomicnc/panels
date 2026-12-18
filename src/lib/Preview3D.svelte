@@ -1,9 +1,16 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as THREE from 'three';
   import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
   import { flatten, type Params, type Part } from './geometry';
 
-  let { parts, params }: { parts: Part[]; params: Params } = $props();
+  export interface Visible {
+    wall: boolean;
+    plate: boolean;
+    slats: boolean;
+    shelves: boolean;
+  }
+  let { parts, params, show }: { parts: Part[]; params: Params; show: Visible } = $props();
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x3a3a3a);
@@ -27,6 +34,25 @@
     new THREE.Vector3(1, 0, 0),
   );
 
+  // что показывать: геометрия при этом не пересобирается
+  function applyVisibility() {
+    wall.visible = show.wall;
+    panel.children.forEach((mesh) => {
+      const kind = mesh.userData.kind as keyof Visible;
+      mesh.visible = show[kind];
+    });
+  }
+  $effect(() => {
+    show.wall, show.plate, show.slats, show.shelves;
+    applyVisibility();
+  });
+
+  const add = (geometry: THREE.BufferGeometry, material: THREE.Material, kind: keyof Visible) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.kind = kind;
+    panel.add(mesh);
+  };
+
   $effect(() => {
     parts.forEach((part) => {
       if (part.plate) {
@@ -36,7 +62,7 @@
         part.holes?.forEach((hole) => plan.holes.push(new THREE.Path(path(hole))));
         const geometry = new THREE.ExtrudeGeometry(plan, { depth: part.plateT, bevelEnabled: false });
         geometry.translate(0, 0, part.plateZ ?? 0);
-        panel.add(new THREE.Mesh(geometry, backing));
+        add(geometry, backing, 'plate');
         return;
       }
       if (part.shelf) {
@@ -47,7 +73,7 @@
         const board = new THREE.ExtrudeGeometry(plan, { depth: params.thickness, bevelEnabled: false });
         board.rotateX(Math.PI / 2);
         board.translate(0, part.start - params.height / 2, 0);
-        panel.add(new THREE.Mesh(board, wood));
+        add(board, wood, 'shelves');
         return;
       }
       const shape = new THREE.Shape(
@@ -60,10 +86,11 @@
       geometry.applyMatrix4(upright);
       const left = part.x - params.thickness / 2 - params.width / 2;
       geometry.translate(left, part.start - params.height / 2, 0);
-      panel.add(new THREE.Mesh(geometry, wood));
+      add(geometry, wood, 'slats');
     });
     wall.position.z = -Math.max(0, ...parts.map((part) => part.base ?? 0)) - 1;
     wall.scale.set(params.width * 1.6, params.height * 1.8, 1);
+    untrack(applyVisibility);
     return () => {
       panel.children.forEach((mesh) => (mesh as THREE.Mesh).geometry.dispose());
       panel.clear();
